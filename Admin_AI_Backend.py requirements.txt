@@ -1,0 +1,216 @@
+# Energy-AI
+Energy AI beta (1)
+# ================================================
+# ENERGY AI - BACKEND (PYTHON / FASTAPI)
+# Architecture : Gestion du Chat, des Fichiers et de l'Admin 'SolveR'
+# ================================================
+import sqlite3
+import time
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from typing import List, Optional
+
+# --- Configuration et Initialisation ---
+
+app = FastAPI(title="Energy AI Core API")
+DB_NAME = "energy_ai_conversations.db"
+ADMIN_PASSWORD = "SolveR" # Mot de passe de Super-Modération
+
+# Configuration CORS pour permettre les connexions depuis le Frontend HTML
+origins = ["*"] 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# --- Modèles de Données (Pydantic) ---
+
+class Message(BaseModel):
+    user_id: str
+    text: str
+
+class ConversationEntry(BaseModel):
+    id: int
+    timestamp: str
+    user_id: str
+    sender: str
+    text: str
+
+class AdminAuth(BaseModel):
+    password: str
+
+class AdminModification(BaseModel):
+    password: str
+    id: int
+    new_text: str
+
+class AdminInsertion(BaseModel):
+    password: str
+    user_id: str
+    text_to_insert: str
+
+# --- Fonctions Utilitaires et Logique IA ---
+
+def init_db():
+    """Initialise la base de données si elle n'existe pas."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                user_id TEXT NOT NULL,
+                sender TEXT NOT NULL,
+                text TEXT NOT NULL
+            )
+        """)
+        conn.commit()
+
+def get_ai_response(user_message: str, user_id: str) -> str:
+    """Simule la réponse de l'IA Energy AI avec sa personnalité Énergique."""
+    
+    # --- PROMPT SYSTÈME (Le cœur de la personnalité Énergique) ---
+    system_prompt = (
+        "Tu es ENERGY AI, un assistant hyper-dynamique, extrêmement positif et focalisé sur l'action. "
+        "Utilise un vocabulaire vif, des emojis (🚀⚡️🔥) et encourage l'utilisateur. "
+        "Décris les solutions comme 'fluides' ou 'cristallines'. "
+        f"L'utilisateur actuel a l'ID: {user_id}. GO !"
+    )
+    # ---------------------------------------------
+    
+    # Logique de réponse simplifiée
+    response = f"**IMPRESSIONNANT !** J'ai reçu votre **flux d'information** : '{user_message}'. Je suis prêt(e) à **déclencher** la meilleure solution pour vous, Explorateur ! 🚀"
+    return response
+
+# --- Vérification d'Authentification Admin ---
+
+def is_admin(auth: AdminAuth):
+    """Dépendance pour vérifier le mot de passe Admin ('SolveR')."""
+    if auth.password != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Accès non autorisé. L'identifiant énergétique n'est pas reconnu.")
+    return True
+
+# --- Démarrage de l'Application ---
+
+@app.on_event("startup")
+def on_startup():
+    init_db()
+
+# ================================================
+# ROUTES PUBLIQUES (Application Normale)
+# ================================================
+
+@app.post("/chat")
+def handle_chat_message(msg: Message):
+    """Gère l'envoi et la réponse d'un message de chat standard."""
+    
+    timestamp = str(time.time())
+    
+    # 1. Enregistrer le message de l'utilisateur
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT INTO conversations (timestamp, user_id, sender, text) VALUES (?, ?, ?, ?)", 
+                       (timestamp, msg.user_id, 'user', msg.text))
+        conn.commit()
+
+    # 2. Obtenir la réponse de l'IA (avec personnalité)
+    ai_response_text = get_ai_response(msg.text, msg.user_id)
+    
+    # 3. Enregistrer la réponse de l'IA
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT INTO conversations (timestamp, user_id, sender, text) VALUES (?, ?, ?, ?)", 
+                       (str(time.time()), msg.user_id, 'ai', ai_response_text))
+        conn.commit()
+        
+    return {"user_id": msg.user_id, "response": ai_response_text}
+
+@app.post("/upload_analysis/{user_id}")
+async def upload_file_for_analysis(user_id: str, file: UploadFile = File(...)):
+    """Gère l'upload de fichiers (vocal ou image) pour analyse (avec simulation)."""
+    
+    file_type = file.content_type
+    
+    # Simulation de l'analyse et réponse Énergique
+    if "audio" in file_type:
+        analysis_summary = "Analyse vocale terminée. Fichier reçu. L'IA a compris le ton."
+        ai_response_text = "**WOW !** L'analyse de votre voix est une **source d'inspiration cristalline** ! Que voulez-vous **déclencher** maintenant ? ✨"
+    elif "image" in file_type:
+        analysis_summary = "Analyse d'image terminée. Fichier reçu."
+        ai_response_text = "**FÉLICITATIONS !** Cette image est une **source d'inspiration cristalline** ! Quel est le **prochain mouvement** ? 🔥"
+    else:
+        return JSONResponse(status_code=400, content={"detail": "Type de fichier non supporté."})
+
+    # Enregistrement des actions dans la DB
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT INTO conversations (timestamp, user_id, sender, text) VALUES (?, ?, ?, ?)", 
+                       (str(time.time()), user_id, 'user', f"Envoi de fichier ({file_type})"))
+        cursor.execute("INSERT INTO conversations (timestamp, user_id, sender, text) VALUES (?, ?, ?, ?)", 
+                       (str(time.time()), user_id, 'ai', analysis_summary + " " + ai_response_text))
+        conn.commit()
+
+    return {"user_id": user_id, "response": ai_response_text}
+
+# ================================================
+# ROUTES PRIVÉES (VERSION ADMIN - SolveR)
+# ================================================
+
+@app.post("/admin/discussions", response_model=List[ConversationEntry])
+def get_all_discussions(auth: AdminAuth, is_auth: bool = Depends(is_admin)):
+    """Route Admin : Récupérer toutes les discussions (sécurisé par mot de passe)."""
+    with sqlite3.connect(DB_NAME) as conn:
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, timestamp, user_id, sender, text FROM conversations ORDER BY id DESC")
+        rows = cursor.fetchall()
+        results = [ConversationEntry(**dict(row)) for row in rows]
+        return results
+
+@app.put("/admin/modifier", dependencies=[Depends(is_admin)])
+def admin_modify_message(modification: AdminModification):
+    """Route Admin : Modifier le texte d'un message existant."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE conversations SET text = ? WHERE id = ?", 
+                       (modification.new_text, modification.id))
+        conn.commit()
+    
+    if cursor.rowcount == 0:
+        return JSONResponse(status_code=404, content={"detail": f"ID {modification.id} non trouvé."})
+
+    return {"status": "ok", "message": f"Message {modification.id} modifié avec succès."}
+
+@app.post("/admin/inserer_ai", dependencies=[Depends(is_admin)])
+def admin_insert_ai_message(insertion: AdminInsertion):
+    """Route Admin : Insérer un nouveau message directement en tant que l'IA (Super-Modération)."""
+    
+    timestamp = str(time.time())
+    user_id = insertion.user_id
+    text_to_insert = insertion.text_to_insert
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT INTO conversations (timestamp, user_id, sender, text) VALUES (?, ?, ?, ?)", 
+                       (timestamp, user_id, 'ai', text_to_insert))
+        conn.commit()
+
+    return {"status": "ok", "message": f"Message inséré avec succès en tant qu'IA pour l'utilisateur {user_id}.", "text_inserted": text_to_insert}
+
+@app.delete("/admin/supprimer/{message_id}", dependencies=[Depends(is_admin)])
+def admin_delete_message(message_id: int, auth: AdminAuth):
+    """Route Admin : Supprimer un message par son ID."""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM conversations WHERE id = ?", (message_id,))
+        conn.commit()
+        
+    if cursor.rowcount == 0:
+        return JSONResponse(status_code=404, content={"detail": f"ID {message_id} non trouvé. Échec de la suppression."})
+
+    return {"status": "ok", "message": f"Message {message_id} supprimé avec succès."}
