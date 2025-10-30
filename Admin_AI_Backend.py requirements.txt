@@ -1,5 +1,4 @@
 # Energy-AI
-Energy AI beta (1)
 # ================================================
 # ENERGY AI - BACKEND (PYTHON / FASTAPI)
 # Architecture : Gestion du Chat, des Fichiers et de l'Admin 'SolveR'
